@@ -63,11 +63,21 @@ Repository, RepositoryContract
 
 ## Caching
 
-In non-local/testing environments the resolved bindings are written to `bootstrap/cache/domain_repository_binds.php` and loaded on subsequent requests. To clear:
+In `local` and `testing`, bindings are discovered on every application boot; no binding cache is written or read. In other environments, bindings are written to `bootstrap/cache/domain_repository_binds.php` and reused on subsequent boots.
+
+After changing a domain, driver or binding override, clear the old bindings:
 
 ```bash
 php artisan optimize:clear
 ```
+
+This includes the package's `domain-repositories:clear` command. To clear only repository bindings (without clearing Laravel's configuration cache):
+
+```bash
+php artisan domain-repositories:clear
+```
+
+The next application boot outside `local`/`testing` regenerates the file from the effective configuration. If configuration is cached, run `php artisan config:cache` followed by `php artisan domain-repositories:clear` so the next boot uses the rebuilt configuration. Restart long-running workers to replace already-resolved repository instances.
 
 ## Features
 

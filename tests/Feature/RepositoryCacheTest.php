@@ -2,32 +2,35 @@
 
 use App\Domains\Foo\Repository\FooEloquent;
 use App\Domains\Foo\RepositoryContract\FooRepository;
-use Illuminate\Support\Facades\File;
 use Stemizer\LaravelDomainRepositories\RepositoryHelper;
 
-it('writes and reuses the generated cache file outside local environments', function (): void {
-    // Change environment to production to trigger cache writing
+it('reuses cached bindings until optimize clear allows a changed override', function (): void {
     $originalEnv = $this->app['env'];
     $this->app['env'] = 'production';
 
-    $cacheFile = base_path('bootstrap/cache/domain_repository_binds.php');
+    try {
+        $cacheFile = base_path('bootstrap/cache/domain_repository_binds.php');
+        RepositoryHelper::registerDomainRepositories($this->app);
+        expect($cacheFile)->toBeFile()
+            ->and(app(FooRepository::class))->toBeInstanceOf(FooEloquent::class)
+            ->and(app(FooRepository::class))->not->toBe(app(FooRepository::class));
 
-    // Clean up any existing cache file
-    File::delete($cacheFile);
+        config(['domain_repositories.domains.Foo.binding' => 'singleton']);
+        RepositoryHelper::registerDomainRepositories($this->app);
+        expect(app(FooRepository::class))->not->toBe(app(FooRepository::class));
 
-    // First registration should write cache
-    RepositoryHelper::registerDomainRepositories($this->app);
+        $this->artisan('optimize:clear')->assertSuccessful();
+        expect($cacheFile)->not->toBeFile();
 
-    expect($cacheFile)->toBeFile()
-        ->and(file_get_contents($cacheFile))->toContain('FooRepository')
-        ->and(file_get_contents($cacheFile))->toContain('FooEloquent');
+        RepositoryHelper::registerDomainRepositories($this->app);
+        expect($cacheFile)->toBeFile()
+            ->and(app(FooRepository::class))->toBeInstanceOf(FooEloquent::class)
+            ->and(app(FooRepository::class))->toBe(app(FooRepository::class));
 
-    // Second registration should reuse cache
-    RepositoryHelper::registerDomainRepositories($this->app);
-
-    expect(app(FooRepository::class))->toBeInstanceOf(FooEloquent::class);
-
-    // Cleanup
-    File::delete($cacheFile);
-    $this->app['env'] = $originalEnv;
+        config(['domain_repositories.domains.Foo.binding' => 'bind']);
+        RepositoryHelper::registerDomainRepositories($this->app);
+        expect(app(FooRepository::class))->toBe(app(FooRepository::class));
+    } finally {
+        $this->app['env'] = $originalEnv;
+    }
 });
